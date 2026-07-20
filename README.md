@@ -9,7 +9,7 @@
 ```text
 使用 $skill-installer 从
 https://github.com/crush-lph/gerrit-submit-code-skill/tree/main/skills/gerrit-submit-code
-安装
+安装，下载方式使用 git
 ```
 
 也可以直接运行 Codex 自带的安装器：
@@ -17,7 +17,8 @@ https://github.com/crush-lph/gerrit-submit-code-skill/tree/main/skills/gerrit-su
 ```bash
 python3 "${CODEX_HOME:-$HOME/.codex}/skills/.system/skill-installer/scripts/install-skill-from-github.py" \
   --repo crush-lph/gerrit-submit-code-skill \
-  --path skills/gerrit-submit-code
+  --path skills/gerrit-submit-code \
+  --method git
 ```
 
 安装后可在下一轮对话中显式调用：
