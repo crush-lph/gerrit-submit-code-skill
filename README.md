@@ -8,7 +8,7 @@
 
 ```text
 使用 $skill-installer 从
-https://github.com/<owner>/<repo>/tree/main/skills/gerrit-submit-code
+https://github.com/crush-lph/gerrit-submit-code-skill/tree/main/skills/gerrit-submit-code
 安装
 ```
 
@@ -16,7 +16,7 @@ https://github.com/<owner>/<repo>/tree/main/skills/gerrit-submit-code
 
 ```bash
 python3 "${CODEX_HOME:-$HOME/.codex}/skills/.system/skill-installer/scripts/install-skill-from-github.py" \
-  --repo <owner>/<repo> \
+  --repo crush-lph/gerrit-submit-code-skill \
   --path skills/gerrit-submit-code
 ```
 
