@@ -28,7 +28,7 @@ git diff --cached --stat
 git ls-files --others --exclude-standard
 ```
 
-阅读仓库说明，确定项目要求的格式化、lint 和测试命令。检查 diff 中是否包含密钥、生成文件、无关改动或大型二进制文件。禁止为图方便而使用 `git add .`、自动 stash、`git clean`、破坏性 reset 或强制推送。
+阅读仓库说明，确定项目明确要求的格式化、lint 和测试命令。默认不执行完整构建；仅当用户明确要求，或 `AGENTS.md`、`CONTRIBUTING`、项目提交规范等仓库文档明确规定提交或上传前必须构建时才执行。仅仅存在 `build` script、构建配置或常用构建命令，不代表构建是强制步骤。检查 diff 中是否包含密钥、生成文件、无关改动或大型二进制文件。禁止为图方便而使用 `git add .`、自动 stash、`git clean`、破坏性 reset 或强制推送。
 
 按以下规则确定目标分支：
 
@@ -112,7 +112,7 @@ git log -1 --format='%B' | grep -Ec '^Change-Id: I[0-9a-fA-F]{40}$'
 
 仅使用 `git add --patch` 或 `git add -- <paths>` 暂存已确认的路径。提交前展示 `git diff --cached --check` 和 `git diff --cached`。遵循仓库的提交消息规范，使用简洁的祈使语气标题；不要添加伪造的 trailer。
 
-上传前运行仓库要求的检查。commit 或 amend 后验证：
+上传前运行仓库明确要求的检查，但不要自行追加完整构建。commit 或 amend 后验证：
 
 ```bash
 git status --short --branch
@@ -122,7 +122,11 @@ git log --oneline <remote>/<target>..HEAD
 git diff --check <remote>/<target>...HEAD
 ```
 
-如果检查失败，报告失败并停止上传；只有用户明确接受风险后才能继续。
+如果必需的格式化、lint、测试或构建检查失败，保存命令和完整错误，并判断失败是否由本次改动引入。错误出现在未改文件中本身不足以证明无关；至少还要有证据表明错误早于本次改动，或能在未应用本次改动的隔离基线中复现。
+
+- 有证据证明是与本次改动无关的既有错误：醒目标记风险，但不要阻止创建本地 commit。真实 push 前展示失败命令、核心错误和无关性证据，并要求用户明确确认“接受既有检查失败风险并继续上传”。
+- 无法证明无关，或错误可能由本次改动引入：停止 commit 和 push，先修复或等待用户改变任务范围。
+- 目标为 `release` 或 `release/*`：可以把检查失败风险确认和 release 二次确认合并为一次，但确认文案必须同时包含两类风险。
 
 ### 4. 上传到 Gerrit
 
@@ -186,6 +190,8 @@ git push <remote> 'HEAD:refs/for/<target>%submit' \
 | 检测 Change-Id hook | `test -s "$hook_path" && test -x "$hook_path"` |
 | SSH 安装 hook | 从当前 Gerrit remote 的 `hooks/commit-msg` 下载 |
 | HTTPS 安装 hook | 从当前 Gerrit 的 `/tools/hooks/commit-msg` 下载 |
+| 完整构建 | 默认不执行；仅在用户或仓库文档明确要求时执行 |
+| 无关的既有检查错误 | 不阻止本地 commit；真实 push 前要求明确风险确认 |
 | 新建评审 | `git push <remote> 'HEAD:refs/for/<target>%submit'` |
 | 更新评审 | amend 时保留 `Change-Id`，然后推送到相同的 `refs/for/<target>%submit` |
 | 目标为 `release` 或 `release/*` | dry-run 后展示线上风险和非研发人员提示，再请求一次新的明确确认 |
@@ -204,6 +210,8 @@ git push <remote> 'HEAD:refs/for/<target>%submit' \
 - 缺少 `Change-Id`：提交前安装当前 Gerrit 实例提供的 hook，或随后 amend `HEAD`。
 - hook 路径错误：使用 `git rev-parse --git-path hooks/commit-msg`，不要写死 `.git/hooks/commit-msg`。
 - hook 下载不完整：先下载到临时文件并验证非空、可执行且通过 `sh -n`，再移动到实际 hook 路径。
+- 把 build script 当作强制构建：只有用户或仓库文档明确要求时才运行完整构建。
+- 仅凭错误文件未改就判断构建失败无关：需要既有记录或隔离基线复现等额外证据。
 - 评审中包含无关文件：检查已暂存和未跟踪文件，并只暂存明确的路径。
 - topic 值包含 shell 特殊字符：优先使用 `-o topic=<topic>`；自动化时把用户提供的值作为独立参数传递。
 - push 被拒绝：保留完整的 remote 错误，诊断权限、refspec 或 hook policy；不要通过强制推送重试。
