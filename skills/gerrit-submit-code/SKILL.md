@@ -30,11 +30,12 @@ git ls-files --others --exclude-standard
 
 阅读仓库说明，确定项目明确要求的格式化、lint 和测试命令。默认不执行完整构建；仅当用户明确要求，或 `AGENTS.md`、`CONTRIBUTING`、项目提交规范等仓库文档明确规定提交或上传前必须构建时才执行。仅仅存在 `build` script、构建配置或常用构建命令，不代表构建是强制步骤。检查 diff 中是否包含密钥、生成文件、无关改动或大型二进制文件。禁止为图方便而使用 `git add .`、自动 stash、`git clean`、破坏性 reset 或强制推送。
 
-按以下规则确定目标分支：
+先把 `git branch --show-current` 返回的非空原始结果记录为 `<current-branch>`。如果 HEAD 处于 detached 状态且结果为空，立即停止上传流程，并要求用户先创建或检出一个具名本地分支，再重新运行上传检查。仅提供 `<target>` 不能提供 `<current-branch>`，禁止用 `<target>` 替代 `<current-branch>` 后继续同步。
 
-1. 如果用户明确指定目标分支，使用该分支。
-2. 否则，使用 `git branch --show-current` 返回的非空原始结果。
-3. 如果 HEAD 处于 detached 状态且结果为空，停止并询问目标分支。
+按以下规则确定 Gerrit `<target>`：
+
+1. 如果用户明确指定目标分支，使用该分支作为 `<target>`。
+2. 否则，使用已确认的 `<current-branch>` 作为 `<target>`。
 
 不要用当前分支的 upstream 合并分支、仓库默认分支、`main` 或 `master` 替换当前分支。根据仓库配置确定 Gerrit remote；只有在 remote 仍有歧义时才停止并询问。网络访问获准后 fetch 目标分支，然后检查准确的待上传提交范围：
 
@@ -221,7 +222,7 @@ git push <remote> 'HEAD:refs/for/<target>%submit' \
 | 目标 | 命令或规则 |
 |---|---|
 | 默认目标分支 | `git branch --show-current` 的原始结果 |
-| Detached HEAD | 询问目标分支；此时不存在默认值 |
+| Detached HEAD | 停止上传；要求用户先创建或检出具名本地分支，再重新运行上传检查。仅提供 `<target>` 不等于提供 `<current-branch>`，禁止用 target 代替 current branch |
 | 检测 Change-Id hook | `test -s "$hook_path" && test -x "$hook_path"` |
 | SSH 安装 hook | 从当前 Gerrit remote 的 `hooks/commit-msg` 下载 |
 | HTTPS 安装 hook | 从当前 Gerrit 的 `/tools/hooks/commit-msg` 下载 |
