@@ -130,6 +130,37 @@ git diff --check <remote>/<target>...HEAD
 
 ### 4. 上传到 Gerrit
 
+#### 上传前同步当前分支
+
+先确认当前分支非空、工作区和暂存区干净，并且没有正在进行的 merge、rebase、cherry-pick 或 revert。存在未提交改动时停止并请用户先处理；禁止自动 stash。
+
+在任何 Gerrit push dry-run 或真实 push 前，使用已确认的 Gerrit remote 同步当前分支：
+
+```bash
+git pull --rebase <remote> <current-branch>
+```
+
+同步失败时禁止继续 push。使用 `git status --short --branch` 和 `git diff --name-only --diff-filter=U` 判断是否为内容冲突。
+
+发生内容冲突时，停止所有 push 命令，列出 `git diff --name-only --diff-filter=U` 报告的冲突路径，并向用户说明以下选择：
+
+- 继续 rebase：解决冲突后执行 `git add -- <resolved-paths>` 和 `git rebase --continue`，重复直到完成。
+- 放弃同步：执行 `git rebase --abort`，恢复同步前状态。
+
+未经用户明确指示，代理不得选择其中任一方案、编辑冲突标记、暂存解决结果、继续 rebase 或 abort。网络、认证或缺少分支等失败不是内容冲突：保留并报告原始错误及相应的修复建议，不得将它们称为冲突或建议冲突处理命令。
+
+`git pull --rebase` 成功后，重新计算待上传范围并验证：
+
+```bash
+git status --short --branch
+git log --oneline <remote>/<target>..HEAD
+git diff --check <remote>/<target>...HEAD
+git log --format='%h %s%n%(trailers:key=Change-Id)' <remote>/<target>..HEAD
+git diff --name-only --diff-filter=U
+```
+
+只有没有未合并路径、没有正在进行的 rebase，且每个待上传提交恰好有一个有效的 `Change-Id` 后，才能继续 dry-run。rebase 会改变 commit hash；后续所有确认文案必须使用重新计算的 hash。
+
 先预演准确的 refspec。`%submit` 可能在满足 Gerrit submit requirements 时立即提交变更：
 
 ```bash
@@ -192,6 +223,7 @@ git push <remote> 'HEAD:refs/for/<target>%submit' \
 | HTTPS 安装 hook | 从当前 Gerrit 的 `/tools/hooks/commit-msg` 下载 |
 | 完整构建 | 默认不执行；仅在用户或仓库文档明确要求时执行 |
 | 无关的既有检查错误 | 不阻止本地 commit；真实 push 前要求明确风险确认 |
+| 上传前同步当前分支 | 确认分支和工作区干净且无进行中的 Git 操作后，执行 `git pull --rebase <remote> <current-branch>`；成功后重新计算范围和 hash |
 | 新建评审 | `git push <remote> 'HEAD:refs/for/<target>%submit'` |
 | 更新评审 | amend 时保留 `Change-Id`，然后推送到相同的 `refs/for/<target>%submit` |
 | 目标为 `release` 或 `release/*` | dry-run 后展示线上风险和非研发人员提示，再请求一次新的明确确认 |
@@ -203,6 +235,11 @@ git push <remote> 'HEAD:refs/for/<target>%submit' \
 ## 常见错误
 
 - 默认目标分支错误：使用当前分支，不要使用其 upstream 或仓库默认分支。
+- 跳过同步：任何 Gerrit dry-run 或真实 push 前都必须先 rebase 同步当前分支。
+- 自动 stash：发现未提交改动时停止并请用户处理，禁止自动 stash。
+- 冲突期间 push：内容冲突时列出冲突路径并等待用户明确选择继续 rebase 或 abort；不得自行解决、暂存、continue 或 abort。
+- rebase 后仍使用旧 hash：必须重新计算待上传范围，后续确认文案使用重新计算的 hash。
+- 将网络、认证或缺少分支失败误称为冲突：保留原始错误和相关修复建议，不要给出冲突处理命令。
 - 跳过 release 确认：`release` 和 `release/*` 必须在 dry-run 后获得一次新的明确确认。
 - release 风险提示不醒目：始终明确说明可能立即合入线上分支，并重点提示非研发人员联系项目研发协助处理。
 - 遗漏强制后缀：dry-run 和真实 push 的评审 refspec 都必须以 `%submit` 结尾。
