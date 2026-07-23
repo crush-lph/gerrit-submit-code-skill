@@ -132,7 +132,7 @@ git diff --check <remote>/<target>...HEAD
 
 #### 上传前同步当前分支
 
-先确认当前分支非空、工作区和暂存区干净，并且没有正在进行的 merge、rebase、cherry-pick 或 revert。存在未提交改动时停止并请用户先处理；禁止自动 stash。
+先确认当前分支非空、工作区和暂存区干净，并且没有正在进行的 merge、rebase、cherry-pick 或 revert。已经在进行 merge、rebase、cherry-pick 或 revert 时，立即停止并报告，禁止开始同步。存在未提交改动时停止并请用户先处理；禁止自动 stash。
 
 在任何 Gerrit push dry-run 或真实 push 前，使用已确认的 Gerrit remote 同步当前分支：
 
@@ -148,6 +148,10 @@ git pull --rebase <remote> <current-branch>
 - 放弃同步：执行 `git rebase --abort`，恢复同步前状态。
 
 未经用户明确指示，代理不得选择其中任一方案、编辑冲突标记、暂存解决结果、继续 rebase 或 abort。网络、认证或缺少分支等失败不是内容冲突：保留并报告原始错误及相应的修复建议，不得将它们称为冲突或建议冲突处理命令。
+
+- 认证失败：保留原始认证错误，提示用户检查 Gerrit 凭据、SSH key 或 HTTPS token 及其权限；认证修复前停止。
+- 网络失败：保留原始网络错误，提示用户检查网络连通性、VPN、DNS 和 Gerrit 服务可用性；网络恢复前停止。
+- 缺少远程分支：保留原始分支不存在错误，提示用户确认 `<current-branch>`、remote 和该分支是否已发布；在用户提供正确分支或 remote 前停止。
 
 `git pull --rebase` 成功后，重新计算待上传范围并验证：
 
