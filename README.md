@@ -1,6 +1,6 @@
 # Gerrit Submit Code Skill
 
-用于安全提交代码到 Gerrit 的 Codex Skill，包含 Change-Id hook 检测与安装、`%submit`、默认当前分支，以及 release 分支二次确认和风险提示。
+默认向当前非生产分支使用 `%submit` 提交。生产主分支 `release` 只接受普通 Gerrit 评审。将功能分支合入生产时，按[合并流程](skills/gerrit-submit-code/references/merge-to-release.md)先同步并更新远端功能分支，再从最新 `origin/release` 执行 `--no-ff` 合并并返回评审链接。
 
 ## 快速安装
 

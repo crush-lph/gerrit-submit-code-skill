@@ -1,13 +1,17 @@
 ---
 name: gerrit-submit-code
-description: 当需要提交本地改动，或向 Gerrit Code Review 上传新的变更、更新已有 Patch Set 时使用，尤其适用于涉及 %submit、Change-Id、commit-msg hook、refs/for、topic、reviewer、CC 或 WIP 状态的场景。
+description: 向 Gerrit 提交代码、更新 Patch Set，或将功能分支合入生产 release 并返回合并评审链接时使用。
 ---
 
 # Gerrit 代码提交
 
 ## 概述
 
-先检查，再保留预期的提交历史，最后只把已确认的改动上传到 Gerrit。每次评审上传都必须携带 `%submit` refspec 后缀。默认把当前分支作为 Gerrit 目标分支；上传到 `release` 或 `release/*` 前必须进行二次确认。
+本技能中的“强推”指向 Gerrit 的 `refs/for/<目标分支>` 推送时携带 `%submit`，请求 Gerrit 在满足条件时立即提交。禁止使用 Git 的 `--force`、`--force-with-lease` 或带前导 `+` 的推送 refspec。
+
+- 目标分支名**恰好为 `release`** 时，只能推送普通评审到 `refs/for/release`。禁止携带 `%submit`、`-o submit` 或等价选项，也禁止直接更新 `refs/heads/release`。用户确认也不能解除这条限制。
+- 其他分支（包括 `release/*`）默认可用 `%submit`。用户明确要求只评审或 WIP 时走普通评审。
+- 用户要求把功能分支合入 `release` 时，完成下列检查后按[功能分支合入 release](references/merge-to-release.md)操作。该流程分别指定两次推送的目标。
 
 ## 工作流程
 
@@ -28,7 +32,7 @@ git diff --cached --stat
 git ls-files --others --exclude-standard
 ```
 
-阅读仓库说明，确定项目明确要求的格式化、lint 和测试命令。默认不执行完整构建；仅当用户明确要求，或 `AGENTS.md`、`CONTRIBUTING`、项目提交规范等仓库文档明确规定提交或上传前必须构建时才执行。仅仅存在 `build` script、构建配置或常用构建命令，不代表构建是强制步骤。检查 diff 中是否包含密钥、生成文件、无关改动或大型二进制文件。禁止为图方便而使用 `git add .`、自动 stash、`git clean`、破坏性 reset 或强制推送。
+阅读仓库说明，确定项目明确要求的格式化、lint 和测试命令。默认不执行完整构建；仅当用户明确要求，或 `AGENTS.md`、`CONTRIBUTING`、项目提交规范等仓库文档明确规定提交或上传前必须构建时才执行。仅仅存在 `build` script、构建配置或常用构建命令，不代表构建是强制步骤。检查 diff 中是否包含密钥、生成文件、无关改动或大型二进制文件。禁止为图方便而使用 `git add .`、自动 stash、`git clean`、破坏性 reset 或用 Git force 选项覆盖远端历史。
 
 先把 `git branch --show-current` 返回的非空原始结果记录为 `<current-branch>`。如果 HEAD 处于 detached 状态且结果为空，立即停止上传流程，并要求用户先创建或检出一个具名本地分支，再重新运行上传检查。仅提供 `<target>` 不能提供 `<current-branch>`，禁止用 `<target>` 替代 `<current-branch>` 后继续同步。
 
@@ -127,7 +131,6 @@ git diff --check <remote>/<target>...HEAD
 
 - 有证据证明是与本次改动无关的既有错误：醒目标记风险，但不要阻止创建本地 commit。真实 push 前展示失败命令、核心错误和无关性证据，并要求用户明确确认“接受既有检查失败风险并继续上传”。
 - 无法证明无关，或错误可能由本次改动引入：停止 commit 和 push，先修复或等待用户改变任务范围。
-- 目标为 `release` 或 `release/*`：可以把检查失败风险确认和 release 二次确认合并为一次，但确认文案必须同时包含两类风险。
 
 ### 4. 上传到 Gerrit
 
@@ -135,7 +138,7 @@ git diff --check <remote>/<target>...HEAD
 
 先确认当前分支非空、工作区和暂存区干净，并且没有正在进行的 merge、rebase、cherry-pick 或 revert。已经在进行 merge、rebase、cherry-pick 或 revert 时，立即停止并报告，禁止开始同步。存在未提交改动时停止并请用户先处理；禁止自动 stash。
 
-在任何 Gerrit push dry-run 或真实 push 前，使用已确认的 Gerrit remote 同步当前分支：
+普通上传时，在 Gerrit push dry-run 或真实 push 前，使用已确认的 Gerrit remote 同步当前分支：
 
 ```bash
 git pull --rebase <remote> <current-branch>
@@ -166,45 +169,25 @@ git diff --name-only --diff-filter=U
 
 只有没有未合并路径、没有正在进行的 rebase，且每个待上传提交恰好有一个有效的 `Change-Id` 后，才能继续 dry-run。rebase 会改变 commit hash；后续所有确认文案必须使用重新计算的 hash。
 
-先预演准确的 refspec。`%submit` 可能在满足 Gerrit submit requirements 时立即提交变更：
+#### 按实际目标选择推送命令
+
+推送前核对最终 remote、目标分支及生效的 push options（含 `git config --get-all push.pushOption`）。生产目标或普通评审若有隐式 submit 选项，必须先排除该选项。不要直接推送到 `refs/heads/<target>`。
+
+非 `release` 分支默认走强推。下面以功能分支为例，检查及预演通过后直接推送：
 
 ```bash
-git push --dry-run <remote> 'HEAD:refs/for/<target>%submit'
+git push --dry-run origin 'HEAD:refs/for/feat/lph/1208%submit'
+git push origin 'HEAD:refs/for/feat/lph/1208%submit'
 ```
 
-如果 `<target>` 恰好是 `release` 或以 `release/` 开头，在 dry-run 后停止。无论能否判断用户是否为研发成员，都必须使用醒目的风险提示，至少包含以下内容：
-
-> ⚠️ **线上分支推送风险**
->
-> 当前准备向 `<target>` 上传 `<commit-hashes>`，最终命令为 `<final-push-command>`。
->
-> 该命令携带 `%submit`；一旦满足 Gerrit submit requirements，变更可能立即合入线上 release 分支，而不只是创建普通评审。
->
-> **如果你不是项目研发成员，请联系项目研发人员帮助处理；不建议直接向线上分支推送代码。**
-
-展示准确的目标分支、待上传 commit hash 和最终 push 命令后，请求一次新的明确确认。要求用户回复完整文案“我已知悉风险，确认向 `<target>` 上传并允许 `%submit`”，其中 `<target>` 替换为准确的目标分支；例如目标为 `release` 时，确认文案必须是“我已知悉风险，确认向 release 上传并允许 %submit”。用户之前说过的“提交”“继续”或“不要再问”等指令不算本次二次确认。在此确认关卡获得用户同意前，禁止执行真实 push。
-
-如果用户明确表示自己不是项目研发成员，优先建议停止操作并联系项目研发人员协助。只有用户在看到上述风险提示后再次明确表示理解风险并要求继续，才能执行真实 push。
-
-对于其他目标分支，所有检查和 dry-run 成功后，用户的提交请求即授权执行真实 push；不要再额外询问目标分支。然后上传：
+生产分支一律使用普通评审。对于已经准备好的 release 提交或 Patch Set，使用：
 
 ```bash
-git push <remote> 'HEAD:refs/for/<target>%submit'
+git push --dry-run origin HEAD:refs/for/release
+git push origin HEAD:refs/for/release
 ```
 
-优先使用 Git push options 添加元数据，并且只添加用户要求或项目规定的选项：
-
-```bash
-git push <remote> 'HEAD:refs/for/<target>%submit' \
-  -o topic=<topic> \
-  -o reviewer=<reviewer-email> \
-  -o cc=<cc-email> \
-  -o wip
-```
-
-需要把 WIP 变更标记为就绪时使用 `-o ready`。强制要求的 `%submit` 表达立即提交意图，因此禁止与 `-o wip` 组合；说明两者冲突，并询问用户以哪种意图为准。使用 WIP 而不是已废弃的 draft 工作流。如果服务器不支持 push options，在使用额外的 `%` refspec options 前查阅该 Gerrit 实例对应版本的文档；不要猜测选项语法。
-
-禁止省略 `%submit`、用 `-o submit` 替代它，或把它隐藏在未解析的变量中。禁止把评审提交直接推送到 `refs/heads/<target>`；除非用户明确要求另一套有充分理由的流程，否则禁止使用 `--force`。
+需要普通评审的其他分支同样省略 `%submit`。按需添加 `-o topic=<topic>`、`-o reviewer=<id>`、`-o cc=<id>` 或 `-o ready`。WIP 使用普通评审并加 `-o wip`。预演和真实推送使用相同选项。按仓库配置替换示例中的 remote。
 
 ### 5. 报告结果
 
@@ -228,10 +211,10 @@ git push <remote> 'HEAD:refs/for/<target>%submit' \
 | HTTPS 安装 hook | 从当前 Gerrit 的 `/tools/hooks/commit-msg` 下载 |
 | 完整构建 | 默认不执行；仅在用户或仓库文档明确要求时执行 |
 | 无关的既有检查错误 | 不阻止本地 commit；真实 push 前要求明确风险确认 |
-| 上传前同步当前分支 | 确认分支和工作区干净且无进行中的 Git 操作后，执行 `git pull --rebase <remote> <current-branch>`；成功后重新计算范围和 hash |
-| 新建评审 | `git push <remote> 'HEAD:refs/for/<target>%submit'` |
-| 更新评审 | amend 时保留 `Change-Id`，然后推送到相同的 `refs/for/<target>%submit` |
-| 目标为 `release` 或 `release/*` | dry-run 后展示线上风险和非研发人员提示，再请求一次新的明确确认 |
+| 普通上传前同步当前分支 | 确认分支和工作区干净且无进行中的 Git 操作后，执行 `git pull --rebase <remote> <current-branch>`；成功后重新计算范围和 hash |
+| 非生产分支默认提交 | 使用 `refs/for/<target>%submit` |
+| 生产分支提交或更新评审 | 使用 `refs/for/release`，更新 Patch Set 保留原 Change-Id |
+| 功能分支合入生产 | 按[双向合并步骤](references/merge-to-release.md)生成 merge commit 并返回 release 评审链接 |
 | 关联一组变更 | 添加 `-o topic=<topic>` |
 | 添加 reviewer 或 CC | 添加 `-o reviewer=<id>` 或 `-o cc=<id>` |
 | 上传未完成的工作 | 添加 `-o wip` |
@@ -240,14 +223,11 @@ git push <remote> 'HEAD:refs/for/<target>%submit' \
 ## 常见错误
 
 - 默认目标分支错误：使用当前分支，不要使用其 upstream 或仓库默认分支。
-- 跳过同步：任何 Gerrit dry-run 或真实 push 前都必须先 rebase 同步当前分支。
+- 跳过同步：普通上传先同步当前分支；合入生产按专用流程同步。
 - 自动 stash：发现未提交改动时停止并请用户处理，禁止自动 stash。
 - 冲突期间 push：内容冲突时列出冲突路径并等待用户明确选择继续 rebase 或 abort；不得自行解决、暂存、continue 或 abort。
 - rebase 后仍使用旧 hash：必须重新计算待上传范围，后续确认文案使用重新计算的 hash。
 - 将网络、认证或缺少分支失败误称为冲突：保留原始错误和相关修复建议，不要给出冲突处理命令。
-- 跳过 release 确认：`release` 和 `release/*` 必须在 dry-run 后获得一次新的明确确认。
-- release 风险提示不醒目：始终明确说明可能立即合入线上分支，并重点提示非研发人员联系项目研发协助处理。
-- 遗漏强制后缀：dry-run 和真实 push 的评审 refspec 都必须以 `%submit` 结尾。
 - 创建重复的 Gerrit 变更：amend 时保留原 `Change-Id`。
 - 缺少 `Change-Id`：提交前安装当前 Gerrit 实例提供的 hook，或随后 amend `HEAD`。
 - hook 路径错误：使用 `git rev-parse --git-path hooks/commit-msg`，不要写死 `.git/hooks/commit-msg`。
@@ -256,4 +236,4 @@ git push <remote> 'HEAD:refs/for/<target>%submit' \
 - 仅凭错误文件未改就判断构建失败无关：需要既有记录或隔离基线复现等额外证据。
 - 评审中包含无关文件：检查已暂存和未跟踪文件，并只暂存明确的路径。
 - topic 值包含 shell 特殊字符：优先使用 `-o topic=<topic>`；自动化时把用户提供的值作为独立参数传递。
-- push 被拒绝：保留完整的 remote 错误，诊断权限、refspec 或 hook policy；不要通过强制推送重试。
+- push 被拒绝：保留完整的 remote 错误，诊断权限、refspec 或 hook policy；不要通过覆盖远端历史重试。

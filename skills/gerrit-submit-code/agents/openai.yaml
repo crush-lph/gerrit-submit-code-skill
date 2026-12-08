@@ -1,4 +1,4 @@
 interface:
   display_name: "Gerrit 提交代码"
-  short_description: "安全检查并提交代码到 Gerrit，强制携带 %submit 后缀"
+  short_description: "提交 Gerrit 代码，支持功能分支强推和生产 release 合并评审"
   default_prompt: "使用 $gerrit-submit-code 检查当前仓库，并把预期改动安全提交到 Gerrit 评审。"
